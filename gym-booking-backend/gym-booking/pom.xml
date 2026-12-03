@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.jsu</groupId>
+        <artifactId>gym-booking-backend</artifactId>
+        <version>1.0.0</version>
+    </parent>
+
+    <artifactId>gym-booking</artifactId>
+    <name>gym-booking</name>
+    <description>预约与审核模块 - 预约提交与取消、会员侧规则校验（会员时间 R3、名额 R4、每日上限 R6、重复预约 R7、取消频次 R8）、预约查询与详情、教练审核、待审计数</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>com.jsu</groupId>
+            <artifactId>gym-common</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.jsu</groupId>
+            <artifactId>gym-domain</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.jsu</groupId>
+            <artifactId>gym-schedule</artifactId>
+        </dependency>
+    </dependencies>
+</project>

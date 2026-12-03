@@ -1,0 +1,7 @@
+node_modules
+dist
+.vite
+*.local
+.DS_Store
+# Vite 读取配置失败时的临时产物
+vite.config.js.timestamp-*

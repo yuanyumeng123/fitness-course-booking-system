@@ -1,0 +1,18 @@
+# ---- 构建产物 ----
+gym-booking-backend/**/target/
+gym-booking-frontend/dist/
+
+# ---- 依赖目录 ----
+gym-booking-frontend/node_modules/
+
+# ---- IDE ----
+.idea/
+*.iml
+.vscode/
+
+# ---- 系统文件 ----
+.DS_Store
+Thumbs.db
+
+# ---- 日志 ----
+*.log

@@ -1,0 +1,99 @@
+server:
+  port: 8080
+  servlet:
+    context-path: /
+
+spring:
+  application:
+    name: gym-booking-backend
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://localhost:3306/gym_booking?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    # 本机演示环境使用；部署时请通过环境变量或配置中心覆盖
+    username: ${GYM_DB_USER:root}
+    password: ${GYM_DB_PASSWORD:123456}
+    hikari:
+      minimum-idle: 5
+      maximum-pool-size: 20
+      connection-timeout: 30000
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      database: 0
+      timeout: 5000ms
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 2
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: Asia/Shanghai
+    default-property-inclusion: non_null
+
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+  type-aliases-package: com.jsu.gym.entity
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+  configuration:
+    map-underscore-to-camel-case: true
+    # SQL 日志走 Slf4j（跟随 logging.level 控制），避免 StdOutImpl 全量打印
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+
+# 业务自定义配置
+gym:
+  jwt:
+    # 生产环境请通过环境变量 GYM_JWT_SECRET 覆盖；未配置时启动会自动生成随机密钥（重启后需重新登录）
+    secret: ${GYM_JWT_SECRET:}
+    expire-minutes: 120
+    header: Authorization
+    prefix: "Bearer "
+  cors:
+    # 允许携带凭证的跨域来源，生产环境必须改为实际前端域名
+    allowed-origins: http://localhost:5173,http://localhost:8080
+  booking:
+    # 预约提前截止时间（分钟）：开课前 N 分钟停止预约
+    deadline-before-start-minutes: 30
+    # 会员每日预约上限
+    daily-limit: 3
+    # 同一会员取消次数上限（自然周），超过则限制预约
+    weekly-cancel-limit: 5
+  checkin:
+    # 签到窗口：开课前 N 分钟开启
+    window-open-before-minutes: 30
+    # 签到窗口：开课后 N 分钟关闭
+    window-close-after-minutes: 20
+  recommend:
+    # 默认权重版本（首次推荐使用），后续由 recommend_weight_config 表驱动
+    default-weights:
+      preference: 0.30
+      behavior: 0.20
+      time: 0.20
+      hot: 0.15
+      coach: 0.15
+    # 单次推荐返回条数
+    top-n: 10
+    # 多样性约束：同一分类最多占比
+    max-category-ratio: 0.6
+
+springdoc:
+  swagger-ui:
+    path: /doc.html
+    tags-sorter: alpha
+    operations-sorter: alpha
+  api-docs:
+    path: /v3/api-docs
+
+logging:
+  level:
+    root: info
+    com.jsu.gym: debug
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
