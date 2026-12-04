@@ -75,6 +75,32 @@
         </div>
       </el-tab-pane>
 
+      <el-tab-pane label="注册审核" name="registrations">
+        <div class="card">
+          <el-alert class="mb16" type="info" :closable="false"
+                    title="会员自助注册的账号需审核：通过后启用账号；拒绝则记录原因并保留 2 天供申诉，到期自动物理删除" />
+          <el-table :data="regList" border v-loading="regLoading">
+            <el-table-column label="ID" prop="userId" width="70" />
+            <el-table-column label="账号" prop="username" width="140" />
+            <el-table-column label="姓名" prop="realName" width="120" />
+            <el-table-column label="手机号（脱敏）" prop="maskedPhone" width="140" />
+            <el-table-column label="申请时间" width="180">
+              <template #default="{ row }">{{ fmtTime(row.createTime) }}</template>
+            </el-table-column>
+            <el-table-column label="操作" width="160" fixed="right">
+              <template #default="{ row }">
+                <el-button link type="success" @click="approveReg(row)">通过</el-button>
+                <el-button link type="danger" @click="rejectReg(row)">拒绝</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+          <el-pagination class="mt12" background layout="total, prev, pager, next"
+                         :total="regTotal" v-model:current-page="regQuery.pageNum"
+                         v-model:page-size="regQuery.pageSize"
+                         @current-change="loadRegistrations" />
+        </div>
+      </el-tab-pane>
+
       <el-tab-pane label="角色权限矩阵" name="roles">
         <div class="card">
           <el-table :data="roles" border v-loading="roleLoading">
@@ -149,7 +175,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
 import {
-  listUserTypes, listRoles, listUsers,
+  listUserTypes, listRoles, listUsers, listRegistrations, reviewRegistration,
   resetUserPassword, toggleUserStatus, updateUserRoles
 } from '@/api'
 import { fmtTime } from '@/shared/utils/format'
@@ -237,6 +263,54 @@ async function saveRoles() {
   }
 }
 
+/* ---------------- 注册审核 ---------------- */
+const regLoading = ref(false)
+const regList = ref([])
+const regTotal = ref(0)
+const regQuery = reactive({ pageNum: 1, pageSize: 10 })
+
+async function loadRegistrations() {
+  regLoading.value = true
+  try {
+    const res = await listRegistrations(regQuery)
+    regList.value = res.data.records || []
+    regTotal.value = res.data.total || 0
+  } finally {
+    regLoading.value = false
+  }
+}
+
+async function approveReg(row) {
+  try {
+    await ElMessageBox.confirm(
+      '确认通过 ' + row.username + ' 的注册申请？通过后该账号即可登录', '提示', { type: 'warning' })
+  } catch {
+    return // 用户取消操作
+  }
+  await reviewRegistration(row.userId, true, '')
+  ElMessage.success('注册申请已通过，账号已启用')
+  loadRegistrations()
+}
+
+async function rejectReg(row) {
+  let reason
+  try {
+    const res = await ElMessageBox.prompt(
+      '请输入拒绝 ' + row.username + ' 注册申请的原因（将保留 2 天供申请人查询与申诉）',
+      '拒绝注册', {
+        type: 'warning',
+        inputPlaceholder: '例如：账号信息不符合要求',
+        inputValidator: (v) => (v && v.trim() ? true : '拒绝原因不能为空')
+      })
+    reason = res.value.trim()
+  } catch {
+    return // 用户取消操作
+  }
+  await reviewRegistration(row.userId, false, reason)
+  ElMessage.success('注册申请已拒绝')
+  loadRegistrations()
+}
+
 async function toggle(row) {
   const next = row.status === 1 ? 0 : 1
   try {
@@ -281,6 +355,7 @@ onMounted(() => {
   loadUserTypes()
   loadRoles()
   loadUsers()
+  loadRegistrations()
 })
 </script>
 

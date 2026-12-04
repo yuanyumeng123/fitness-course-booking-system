@@ -10,6 +10,12 @@ const routes = [
     meta: { title: '登录', public: true }
   },
   {
+    path: '/register',
+    name: 'Register',
+    component: () => import('@/modules/auth/views/Register.vue'),
+    meta: { title: '会员注册', public: true }
+  },
+  {
     path: '/',
     component: () => import('@/shared/layout/MainLayout.vue'),
     redirect: '/home',
@@ -112,7 +118,7 @@ export function firstAllowedPath(store) {
   for (const [perm, path] of prefer) {
     if (store.hasPerm(perm)) return path
   }
-  const list = routes[1].children
+  const list = routes.find((r) => r.path === '/')?.children || []
   for (const r of list) {
     if (r.meta.hidden) continue
     if (!r.meta.perm || store.hasPerm(r.meta.perm)) {

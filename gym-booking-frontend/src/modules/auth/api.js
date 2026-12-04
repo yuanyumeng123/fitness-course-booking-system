@@ -7,5 +7,6 @@ import request from '@/shared/request'
 
 /* ---------------- 认证 ---------------- */
 export const login = (data) => request.post('/auth/login', data)
+export const register = (data) => request.post('/auth/register', data)
 export const logout = () => request.post('/auth/logout')
 export const changePassword = (data) => request.put('/auth/password', data)

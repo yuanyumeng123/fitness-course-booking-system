@@ -108,7 +108,8 @@ const GROUP_DEFS = [
 ]
 
 const menuGroups = computed(() => {
-  const children = router.options.routes[1].children || []
+  // 按路径定位主布局路由，不依赖数组下标（新增公开页路由会改变索引）
+  const children = router.options.routes.find((r) => r.path === '/')?.children || []
   const visible = children.filter((r) => !r.meta.hidden && (!r.meta.perm || store.hasPerm(r.meta.perm)))
 
   const groups = GROUP_DEFS.map((g) => ({

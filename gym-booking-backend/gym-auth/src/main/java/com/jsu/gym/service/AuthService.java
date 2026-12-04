@@ -5,9 +5,11 @@ import com.jsu.gym.common.BusinessException;
 import com.jsu.gym.common.CacheHelper;
 import com.jsu.gym.common.RedisKeys;
 import com.jsu.gym.common.ResultCode;
+import com.jsu.gym.common.enums.UserType;
 import com.jsu.gym.common.security.*;
 import com.jsu.gym.dto.ChangePasswordRequest;
 import com.jsu.gym.dto.LoginRequest;
+import com.jsu.gym.dto.RegisterRequest;
 import com.jsu.gym.dto.vo.LoginVO;
 import com.jsu.gym.dto.vo.UserVO;
 import com.jsu.gym.entity.*;
@@ -35,6 +37,9 @@ public class AuthService {
     private static final int MAX_LOGIN_FAILS = 5;
     private static final Duration LOGIN_FAIL_WINDOW = Duration.ofMinutes(15);
 
+    /** 注册被拒后的保留期（天数）：保留期内可登录查看拒绝原因并申诉，到期由定时任务物理删除 */
+    public static final int REGISTER_RETENTION_DAYS = 2;
+
     /**
      * Redis 降级期间的进程内登录失败计数兜底。
      * 没有它，降级窗口内 increment 恒返回 -1、计数恒为 0，爆破防护会完全失效；
@@ -61,13 +66,32 @@ public class AuthService {
         }
         SysUser user = userMapper.selectOne(new LambdaQueryWrapper<SysUser>()
                 .eq(SysUser::getUsername, req.getUsername()));
-        if (user == null || !PasswordUtil.matches(req.getPassword(), user.getPassword())) {
+        if (user == null) {
+            // 账号不存在：若为被拒绝的注册申请（保留期内），校验口令通过后告知拒绝原因便于申诉
+            SysUser rejected = userMapper.selectRejectedByUsername(req.getUsername());
+            if (rejected != null && PasswordUtil.matches(req.getPassword(), rejected.getPassword())) {
+                LocalDateTime deadline = rejected.getRejectTime() == null ? null
+                        : rejected.getRejectTime().plusDays(REGISTER_RETENTION_DAYS);
+                String msg = "注册申请已被拒绝：" + rejected.getRejectReason()
+                        + (deadline == null ? "" : "（如有异议请在 " + deadline.toLocalDate() + " 前联系管理员申诉）");
+                throw new BusinessException(ResultCode.REGISTER_REJECTED, msg);
+            }
+            recordFail(failKey);
+            throw new BusinessException(ResultCode.LOGIN_FAILED);
+        }
+        if (!PasswordUtil.matches(req.getPassword(), user.getPassword())) {
             recordFail(failKey);
             throw new BusinessException(ResultCode.LOGIN_FAILED);
         }
         // 登录成功，清除失败计数（含降级期的进程内计数）
         clearFails(failKey);
         if (user.getStatus() == null || user.getStatus() != 1) {
+            // 从未登录过的禁用账号视为待审核的注册申请
+            if (user.getLastLogin() == null) {
+                // status=0 同时覆盖"待审核注册"与"管理员手工禁用"，且无独立字段可区分，提示需两者兼顾
+                throw new BusinessException(ResultCode.REGISTER_PENDING,
+                        "账号正在等待管理员审核或已被禁用，请联系管理员确认");
+            }
             throw new BusinessException(ResultCode.ACCOUNT_DISABLED);
         }
 
@@ -88,6 +112,47 @@ public class AuthService {
         vo.setExpiresIn(jwtUtil.getExpireMinutes() * 60);
         vo.setUser(toUserVO(user, lu));
         return vo;
+    }
+
+    /**
+     * 会员自助注册：创建待审核账号（status=0）并绑定会员角色，管理员审核通过后方可登录。
+     * 同名账号若处于被拒保留期，唯一键约束会拒绝重复注册（前端提示账号已存在）。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void register(RegisterRequest req) {
+        if (!PasswordUtil.isStrengthEnough(req.getPassword())) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "密码强度不足：需 8-32 位且同时包含字母与数字");
+        }
+        Long exists = userMapper.selectCount(new LambdaQueryWrapper<SysUser>()
+                .eq(SysUser::getUsername, req.getUsername().trim()));
+        if (exists != null && exists > 0) {
+            throw new BusinessException(ResultCode.DATA_DUPLICATED, "该账号已被占用");
+        }
+        // 活跃账号查不到但处于被拒保留期的账号仍占用唯一键，提前给出可理解的提示
+        if (userMapper.selectRejectedByUsername(req.getUsername().trim()) != null) {
+            throw new BusinessException(ResultCode.DATA_DUPLICATED,
+                    "该账号已被占用（可能存在被拒绝的历史注册申请，如有异议请联系管理员申诉）");
+        }
+        SysRole memberRole = roleMapper.selectOne(new LambdaQueryWrapper<SysRole>()
+                .eq(SysRole::getRoleCode, "MEMBER"));
+        if (memberRole == null) {
+            throw new BusinessException(ResultCode.SYSTEM_ERROR, "会员角色未初始化，请联系管理员");
+        }
+        SysUser user = new SysUser();
+        user.setUsername(req.getUsername().trim());
+        user.setPassword(PasswordUtil.encode(req.getPassword()));
+        user.setRealName(req.getRealName().trim());
+        user.setPhone(req.getPhone());
+        user.setUserType(UserType.MEMBER.name());
+        user.setStatus(0);
+        user.setGender(0);
+        userMapper.insert(user);
+
+        SysUserRole ur = new SysUserRole();
+        ur.setUserId(user.getUserId());
+        ur.setRoleId(memberRole.getRoleId());
+        userRoleMapper.insert(ur);
+        log.info("新会员注册申请: {}", user.getUsername());
     }
 
     public void logout() {

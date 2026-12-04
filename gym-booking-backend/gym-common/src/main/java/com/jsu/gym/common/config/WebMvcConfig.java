@@ -24,6 +24,7 @@ public class WebMvcConfig implements WebMvcConfigurer {
     /** 免登录白名单 */
     private static final String[] WHITE_LIST = {
             "/api/auth/login",
+            "/api/auth/register",
             "/doc.html",
             "/v3/api-docs/**",
             "/swagger-ui/**",

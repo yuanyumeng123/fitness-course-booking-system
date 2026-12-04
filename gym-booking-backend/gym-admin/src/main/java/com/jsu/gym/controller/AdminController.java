@@ -103,6 +103,26 @@ public class AdminController {
         return Result.success(status == 1 ? "账号已启用" : "账号已禁用", null);
     }
 
+    @Operation(summary = "注册申请列表", description = "待审核的会员注册申请（未登录过的禁用态会员账号）")
+    @RequiresPerm("user:manage")
+    @GetMapping("/registrations")
+    public Result<PageResult<UserVO>> registrations(
+            @RequestParam(defaultValue = "1") int pageNum,
+            @RequestParam(defaultValue = "10") int pageSize) {
+        return Result.success(userManageService.pageRegistrations(pageNum, pageSize));
+    }
+
+    @Operation(summary = "审核注册申请", description = "通过则启用账号；拒绝则逻辑删除并记录原因，保留 2 天供申诉后物理删除")
+    @OperationLog(module = "权限", operation = "审核注册申请")
+    @RequiresPerm("user:manage")
+    @PutMapping("/users/{userId}/review")
+    public Result<Void> reviewRegistration(@PathVariable Long userId,
+                                           @RequestBody Map<String, String> body) {
+        boolean approved = Boolean.parseBoolean(body.getOrDefault("approved", "false"));
+        userManageService.reviewRegistration(userId, approved, body.get("reason"));
+        return Result.success(approved ? "注册申请已通过，账号已启用" : "注册申请已拒绝", null);
+    }
+
     @Operation(summary = "重置用户口令", description = "新口令以 BCrypt 加密存储")
     @OperationLog(module = "权限", operation = "重置用户口令")
     @RequiresPerm("user:manage")

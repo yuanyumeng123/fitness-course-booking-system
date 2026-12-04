@@ -29,6 +29,10 @@
         </el-tag>
       </div>
 
+      <div class="foot">
+        还没有账号？<el-link type="primary" :underline="false" @click="router.push('/register')">会员注册</el-link>
+      </div>
+
       <el-alert class="mt12" type="info" :closable="false"
                 title="演示数据为模拟/脱敏数据，按最小必要原则授权，不收集与业务无关的个人信息" />
     </div>
@@ -97,4 +101,5 @@ async function onSubmit() {
 .login-title h1 { font-size: 21px; margin: 0 0 8px; }
 .quick { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .quick-tag { cursor: pointer; }
+.foot { text-align: center; margin-top: 12px; font-size: 13px; }
 </style>

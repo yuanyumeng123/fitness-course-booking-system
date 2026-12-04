@@ -203,6 +203,54 @@ public class UserManageService {
                 new LambdaQueryWrapper<SysPermission>().orderByAsc(SysPermission::getSort));
     }
 
+    /* ---------------- 注册审核 ---------------- */
+
+    /** 待审核注册申请列表：MEMBER 类型、禁用态且从未登录过（排除管理员手工禁用的普通用户） */
+    public PageResult<UserVO> pageRegistrations(int pageNum, int pageSize) {
+        LambdaQueryWrapper<SysUser> w = new LambdaQueryWrapper<>();
+        w.eq(SysUser::getUserType, UserType.MEMBER.name())
+                .eq(SysUser::getStatus, 0)
+                .isNull(SysUser::getLastLogin)
+                .orderByAsc(SysUser::getUserId);
+        Page<SysUser> page = userMapper.selectPage(new Page<>(pageNum, pageSize), w);
+        List<Long> ids = page.getRecords().stream().map(SysUser::getUserId).toList();
+        Map<Long, List<SysUserRole>> urm = ids.isEmpty() ? Map.of() : userRoleMapper.selectList(
+                        new LambdaQueryWrapper<SysUserRole>().in(SysUserRole::getUserId, ids)).stream()
+                .collect(Collectors.groupingBy(SysUserRole::getUserId));
+        return PageResult.of(page, u -> toVO(u, urm.getOrDefault(u.getUserId(), Collections.emptyList()),
+                Map.of(), Map.of()));
+    }
+
+    /** 审核注册申请：通过 → 启用账号；拒绝 → 逻辑删除并记录原因（保留 2 天后由定时任务物理删除） */
+    @Transactional(rollbackFor = Exception.class)
+    public void reviewRegistration(Long userId, boolean approved, String reason) {
+        SysUser user = userMapper.selectById(userId);
+        if (user == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND, "用户不存在");
+        }
+        if (user.getRejectReason() != null) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "该注册申请已被拒绝，请勿重复审核");
+        }
+        if (!UserType.MEMBER.name().equals(user.getUserType())
+                || user.getStatus() == null || user.getStatus() != 0
+                || user.getLastLogin() != null) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "该用户不是待审核的注册申请");
+        }
+        if (approved) {
+            SysUser upd = new SysUser();
+            upd.setUserId(userId);
+            upd.setStatus(1);
+            userMapper.updateById(upd);
+            return;
+        }
+        if (reason == null || reason.isBlank()) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "拒绝原因不能为空");
+        }
+        userMapper.rejectRegistration(userId, reason.trim());
+        // 拒绝时清除可能存在的登录令牌，保证账号立即不可用
+        cacheHelper.delete(RedisKeys.loginToken(userId));
+    }
+
     /* ---------------- 变更操作 ---------------- */
     @Transactional(rollbackFor = Exception.class)
     public void updateRoles(Long userId, List<Long> roleIds) {

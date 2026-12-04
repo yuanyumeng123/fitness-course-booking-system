@@ -4,6 +4,7 @@ import com.jsu.gym.common.Result;
 import com.jsu.gym.common.log.OperationLog;
 import com.jsu.gym.dto.ChangePasswordRequest;
 import com.jsu.gym.dto.LoginRequest;
+import com.jsu.gym.dto.RegisterRequest;
 import com.jsu.gym.dto.vo.LoginVO;
 import com.jsu.gym.dto.vo.UserVO;
 import com.jsu.gym.service.AuthService;
@@ -29,6 +30,14 @@ public class AuthController {
     @PostMapping("/login")
     public Result<LoginVO> login(@Valid @RequestBody LoginRequest req) {
         return Result.success("登录成功", authService.login(req));
+    }
+
+    @Operation(summary = "会员注册", description = "自助注册会员账号，创建后为待审核状态，需管理员审核通过方可登录")
+    @OperationLog(module = "认证", operation = "会员注册", saveParam = false)
+    @PostMapping("/register")
+    public Result<Void> register(@Valid @RequestBody RegisterRequest req) {
+        authService.register(req);
+        return Result.success("注册申请已提交，请等待管理员审核", null);
     }
 
     @Operation(summary = "登出")

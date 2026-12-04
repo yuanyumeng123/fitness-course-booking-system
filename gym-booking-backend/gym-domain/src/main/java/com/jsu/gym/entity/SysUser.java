@@ -1,11 +1,11 @@
 package com.jsu.gym.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
-import com.baomidou.mybatisplus.annotation.TableField;
+
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
-import com.baomidou.mybatisplus.annotation.Version;
+
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
@@ -33,6 +33,10 @@ public class SysUser {
     private String userType;
     private Integer status;
     private LocalDateTime lastLogin;
+    /** 注册拒绝原因（仅注册审核拒绝时写入） */
+    private String rejectReason;
+    /** 注册拒绝时间（逻辑删除保留期起点，超过保留期物理删除） */
+    private LocalDateTime rejectTime;
     @TableLogic
     private Integer deleted;
     private LocalDateTime createTime;

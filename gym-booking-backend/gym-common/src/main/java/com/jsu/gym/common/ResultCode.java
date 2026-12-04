@@ -24,6 +24,8 @@ public enum ResultCode {
     TOKEN_INVALID(2004, "登录凭证无效"),
     FORBIDDEN(2005, "无权限执行该操作"),
     ACCOUNT_LOCKED(2006, "登录失败次数过多，账号已临时锁定"),
+    REGISTER_PENDING(2007, "注册申请正在等待管理员审核"),
+    REGISTER_REJECTED(2008, "注册申请已被拒绝"),
 
     /* 3xxx 业务规则 */
     SCHEDULE_CLOSED(3001, "该时段未开放预约"),

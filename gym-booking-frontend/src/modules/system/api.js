@@ -15,6 +15,9 @@ export const listLogs = (params) => request.get('/admin/logs', { params })
 
 /* 用户与权限（RBAC） */
 export const listUsers = (params) => request.get('/admin/users', { params })
+export const listRegistrations = (params) => request.get('/admin/registrations', { params })
+export const reviewRegistration = (userId, approved, reason) =>
+  request.put('/admin/users/' + userId + '/review', { approved, reason })
 export const listRoles = () => request.get('/admin/roles')
 export const listUserTypes = () => request.get('/admin/user-types')
 export const updateUserRoles = (userId, roleIds) =>
