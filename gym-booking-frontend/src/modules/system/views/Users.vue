@@ -71,7 +71,7 @@
           <el-pagination class="mt12" background layout="total, sizes, prev, pager, next"
                          :total="total" v-model:current-page="query.pageNum"
                          v-model:page-size="query.pageSize" :page-sizes="[10, 20, 50]"
-                         @current-change="load" @size-change="search" />
+                         @current-change="loadUsers" @size-change="search" />
         </div>
       </el-tab-pane>
 

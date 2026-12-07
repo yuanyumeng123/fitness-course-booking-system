@@ -145,7 +145,7 @@ CREATE TABLE course_schedule (
         (CASE WHEN status = 1 THEN venue_id ELSE NULL END) STORED
         COMMENT '仅开放时段参与场地唯一约束',
     active_coach_id BIGINT GENERATED ALWAYS AS
-        (CASE WHEN status = 1 THEN coach_id ELSE NULL END) STORED
+        (CASE WHEN status = 1 THEN coach_id  ELSE NULL END) STORED
         COMMENT '仅开放时段参与教练唯一约束',
     PRIMARY KEY (schedule_id),
     UNIQUE KEY uk_venue_slot (active_venue_id, start_time),
