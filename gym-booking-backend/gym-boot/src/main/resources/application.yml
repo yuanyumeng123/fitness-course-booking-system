@@ -57,7 +57,8 @@ gym:
     prefix: "Bearer "
   cors:
     # 允许携带凭证的跨域来源，生产环境必须改为实际前端域名
-    allowed-origins: http://localhost:5173,http://localhost:8080
+    # 同时放行 localhost 与 127.0.0.1，避免浏览器用 IP 访问时 CORS 被拒（HTTP 403）
+    allowed-origins: http://localhost:5173,http://localhost:8080,http://127.0.0.1:5173,http://127.0.0.1:8080
   booking:
     # 预约提前截止时间（分钟）：开课前 N 分钟停止预约
     deadline-before-start-minutes: 30

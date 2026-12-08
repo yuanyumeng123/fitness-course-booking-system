@@ -3,6 +3,7 @@ package com.jsu.gym;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
@@ -18,12 +19,11 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 public class GymBookingApplication {
 
     public static void main(String[] args) {
-        SpringApplication.run(GymBookingApplication.class, args);
-        System.out.println("""
-                ================================================================
-                  健身课程预订系统后端启动成功
-                  接口文档: http://localhost:8080/doc.html
-                ================================================================
-                """);
+        ConfigurableApplicationContext ctx = SpringApplication.run(GymBookingApplication.class, args);
+        String port = ctx.getEnvironment().getProperty("server.port", "8080");
+        System.out.println("================================================================");
+        System.out.println("  健身课程预订系统后端启动成功");
+        System.out.println("  接口文档: http://localhost:" + port + "/doc.html");
+        System.out.println("================================================================");
     }
 }
