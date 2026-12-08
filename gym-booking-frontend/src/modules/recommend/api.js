@@ -11,5 +11,6 @@ export const recommendFeedback = (data) => request.post('/recommend/feedback', d
 
 /* 权重版本调优 */
 export const listWeights = () => request.get('/admin/recommend/weights')
+export const listMemberWeights = () => request.get('/admin/recommend/weights/members')
 export const saveWeights = (data) => request.post('/admin/recommend/weights', data)
 export const activateWeights = (id) => request.post('/admin/recommend/weights/' + id + '/activate')

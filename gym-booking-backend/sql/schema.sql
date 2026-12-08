@@ -1,6 +1,6 @@
 -- =====================================================================
 -- 基于推荐算法的健身课程预订系统  数据库脚本
--- 对应文档：PRJ-2026-014 数据库设计说明书 （16 张表）
+-- 对应文档：PRJ-2026-014 数据库设计说明书 （17 张表，含注册问卷答案表）
 -- 作者：龙泽浩 2023400755    版本：v1.0
 -- 说明：字符集统一 utf8mb4；逻辑删除字段 deleted（0 未删/1 已删）
 -- =====================================================================
@@ -254,13 +254,46 @@ CREATE TABLE member_preference (
     prefer_time_slot VARCHAR(30) DEFAULT NULL COMMENT '偏好时段 MORNING/AFTERNOON/EVENING/WEEKEND',
     prefer_days     VARCHAR(60)  DEFAULT NULL COMMENT '偏好星期，如 MON,WED,FRI',
     prefer_coach_id BIGINT       DEFAULT NULL COMMENT '偏好教练ID',
-    calorie_pref    VARCHAR(20)  DEFAULT NULL COMMENT '强度偏好 LOW/MID/HIGH',
+    calorie_pref    VARCHAR(20)  DEFAULT NULL COMMENT '强度偏好 LOW/MID/HIGH（由问卷 A3 映射）',
     interest_weight DECIMAL(4,2) NOT NULL DEFAULT 1.00 COMMENT '偏好权重（人工调整用）',
+    -- 注册问卷结构化字段（15 题，喂给 w1/w2/w3 与话术；数值题直接存数值）
+    intensity_value  DECIMAL(3,2)  DEFAULT NULL COMMENT 'A3 训练强度数值 0.30/0.60/1.00（喂 w1）',
+    env_pref         VARCHAR(20)   DEFAULT NULL COMMENT 'A4 训练氛围 solo/coach/social（喂 w1）',
+    body_parts       VARCHAR(120)  DEFAULT NULL COMMENT 'A5 改善部位，逗号分隔（话术）',
+    job_type         VARCHAR(20)   DEFAULT NULL COMMENT 'B1 职业 desk/stand/labor/free（喂 w2）',
+    frequency_value  DECIMAL(3,2)  DEFAULT NULL COMMENT 'B2 每周训练次数数值 0.30/0.70/1.00（喂 w2）',
+    experience_value DECIMAL(3,2)  DEFAULT NULL COMMENT 'B3 健身经验数值 0.20/0.50/0.80/1.00（喂 w2）',
+    habits           VARCHAR(120)  DEFAULT NULL COMMENT 'B4 习惯，逗号分隔（喂 w2）',
+    limitations      VARCHAR(120)  DEFAULT NULL COMMENT 'B5 身体限制，逗号分隔（含 cardio 触发高风险课程硬排除）',
+    available_slots  VARCHAR(200)  DEFAULT NULL COMMENT 'C1 可到店时段编码，逗号分隔（喂 w3）',
+    session_duration VARCHAR(20)   DEFAULT NULL COMMENT 'C2 单次时长 30-45/45-60/60-90（喂 w3）',
+    feedback_freq    VARCHAR(20)   DEFAULT NULL COMMENT 'C3 反馈频率 weekly/biweekly/monthly（话术）',
+    support_pref     VARCHAR(30)   DEFAULT NULL COMMENT 'D1 期望支持 guidance/diet/companion/data（话术）',
+    service_form     VARCHAR(30)   DEFAULT NULL COMMENT 'D2 服务形式 private/smallGroup/self/none（话术）',
+    -- 会员个性化推荐权重（注册问卷推导，五项之和恒为 1.00；为空则回退全局生效版本）
+    personal_w_preference DECIMAL(4,2) DEFAULT NULL COMMENT '个性化权重-w1 偏好匹配',
+    personal_w_behavior   DECIMAL(4,2) DEFAULT NULL COMMENT '个性化权重-w2 行为相似',
+    personal_w_time       DECIMAL(4,2) DEFAULT NULL COMMENT '个性化权重-w3 时间吻合',
+    personal_w_hot        DECIMAL(4,2) DEFAULT NULL COMMENT '个性化权重-w4 课程热度',
+    personal_w_coach      DECIMAL(4,2) DEFAULT NULL COMMENT '个性化权重-w5 教练评分',
     update_time     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     create_time     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (pref_id),
     UNIQUE KEY uk_member (member_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='会员偏好表（推荐特征来源）';
+
+DROP TABLE IF EXISTS questionnaire_answer;
+CREATE TABLE questionnaire_answer (
+    answer_id     BIGINT       NOT NULL AUTO_INCREMENT COMMENT '答案ID',
+    member_id     BIGINT       NOT NULL COMMENT '会员ID',
+    question_code VARCHAR(10)  NOT NULL COMMENT '题目编码 A1..D2（不含被删的 D3）',
+    answer_value  VARCHAR(200) NOT NULL COMMENT '原始答案值（数值题存 0.3/0.6/1.0，多选逗号分隔）',
+    answer_label  VARCHAR(300) DEFAULT NULL COMMENT '答案中文标签（便于统计展示）',
+    create_time   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (answer_id),
+    UNIQUE KEY uk_member_question (member_id, question_code),
+    KEY idx_member (member_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='注册调查问卷原始答案表（统计分析用）';
 
 DROP TABLE IF EXISTS recommend_weight_config;
 CREATE TABLE recommend_weight_config (

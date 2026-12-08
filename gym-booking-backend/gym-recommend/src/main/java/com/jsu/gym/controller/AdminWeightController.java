@@ -5,6 +5,7 @@ import com.jsu.gym.common.log.OperationLog;
 import com.jsu.gym.common.security.RequiresPerm;
 import com.jsu.gym.common.security.UserContext;
 import com.jsu.gym.dto.WeightConfigRequest;
+import com.jsu.gym.dto.vo.MemberWeightVO;
 import com.jsu.gym.dto.vo.WeightConfigVO;
 import com.jsu.gym.service.WeightConfigService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -33,6 +34,13 @@ public class AdminWeightController {
     @GetMapping
     public Result<List<WeightConfigVO>> weights() {
         return Result.success(weightConfigService.listAll());
+    }
+
+    @Operation(summary = "会员个性化权重列表", description = "注册问卷推导的每位会员专属权重，五项之和恒为 1.00")
+    @RequiresPerm("recommend:adjust")
+    @GetMapping("/members")
+    public Result<List<MemberWeightVO>> memberWeights() {
+        return Result.success(weightConfigService.listMemberWeights());
     }
 
     @Operation(summary = "新增推荐权重配置", description = "五项权重之和必须为 1.0")

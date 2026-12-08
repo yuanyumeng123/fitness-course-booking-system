@@ -8,9 +8,15 @@ import com.jsu.gym.common.RedisKeys;
 import com.jsu.gym.common.WeightValidator;
 import com.jsu.gym.common.config.GymProperties;
 import com.jsu.gym.dto.WeightConfigRequest;
+import com.jsu.gym.dto.vo.MemberWeightVO;
 import com.jsu.gym.dto.vo.WeightConfigVO;
+import com.jsu.gym.entity.MemberPreference;
 import com.jsu.gym.entity.RecommendWeightConfig;
+import com.jsu.gym.entity.SysUser;
+import com.jsu.gym.mapper.MemberPreferenceMapper;
 import com.jsu.gym.mapper.RecommendWeightConfigMapper;
+import com.jsu.gym.mapper.SysUserMapper;
+import com.jsu.gym.util.QuestionnaireSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -31,12 +37,11 @@ import java.util.List;
 @RequiredArgsConstructor
 public class WeightConfigService {
 
-    private static final BigDecimal ONE = BigDecimal.ONE;
-    private static final BigDecimal TOLERANCE = new BigDecimal("0.001");
-
     private final RecommendWeightConfigMapper configMapper;
     private final GymProperties props;
     private final CacheHelper cacheHelper;
+    private final MemberPreferenceMapper preferenceMapper;
+    private final SysUserMapper sysUserMapper;
 
     /** 当前生效权重（带 Redis 缓存，修改后立即失效） */
     public RecommendWeightConfig activeConfig() {
@@ -78,6 +83,41 @@ public class WeightConfigService {
         List<WeightConfigVO> result = new ArrayList<>();
         for (RecommendWeightConfig c : list) {
             result.add(toVO(c));
+        }
+        return result;
+    }
+
+    /** 管理端查看：所有填过问卷的会员及其个性化权重（五项之和恒为 1.00） */
+    public List<MemberWeightVO> listMemberWeights() {
+        List<MemberPreference> prefs = preferenceMapper.selectList(
+                new LambdaQueryWrapper<MemberPreference>()
+                        .isNotNull(MemberPreference::getPersonalWPreference)
+                        .isNotNull(MemberPreference::getPersonalWBehavior)
+                        .isNotNull(MemberPreference::getPersonalWTime)
+                        .isNotNull(MemberPreference::getPersonalWHot)
+                        .isNotNull(MemberPreference::getPersonalWCoach)
+                        .orderByDesc(MemberPreference::getCreateTime));
+        List<MemberWeightVO> result = new ArrayList<>();
+        for (MemberPreference p : prefs) {
+            if (!QuestionnaireSupport.hasPersonalWeight(p)) {
+                continue;
+            }
+            MemberWeightVO vo = new MemberWeightVO();
+            vo.setMemberId(p.getMemberId());
+            SysUser user = sysUserMapper.selectById(p.getMemberId());
+            if (user != null) {
+                vo.setUsername(user.getUsername());
+                vo.setRealName(user.getRealName());
+            }
+            vo.setPreference(p.getPersonalWPreference());
+            vo.setBehavior(p.getPersonalWBehavior());
+            vo.setTime(p.getPersonalWTime());
+            vo.setHot(p.getPersonalWHot());
+            vo.setCoach(p.getPersonalWCoach());
+            vo.setSum(p.getPersonalWPreference().add(p.getPersonalWBehavior())
+                    .add(p.getPersonalWTime()).add(p.getPersonalWHot()).add(p.getPersonalWCoach()));
+            vo.setCreateTime(p.getCreateTime());
+            result.add(vo);
         }
         return result;
     }

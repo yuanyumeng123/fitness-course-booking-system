@@ -45,6 +45,32 @@
       <div ref="chartRef" class="chart" style="height: 280px"></div>
     </div>
 
+    <div class="card mt16">
+      <div class="bold mb12">会员个性化权重（注册问卷推导，推荐时优先使用）</div>
+      <el-alert class="mb12" type="success" show-icon :closable="false"
+                title="新会员注册时填写问卷，系统按偏好/行为/时间三模块的作答强度推导专属权重；未填问卷的老会员仍使用上方生效的全局版本。" />
+      <el-table :data="memberWeights" border v-loading="loading" size="small">
+        <el-table-column label="会员账号" prop="username" min-width="130" />
+        <el-table-column label="姓名" prop="realName" min-width="100" />
+        <el-table-column label="偏好匹配 w1" prop="preference" width="110" align="center" />
+        <el-table-column label="行为相似 w2" prop="behavior" width="110" align="center" />
+        <el-table-column label="时间吻合 w3" prop="time" width="110" align="center" />
+        <el-table-column label="课程热度 w4" prop="hot" width="110" align="center" />
+        <el-table-column label="教练评分 w5" prop="coach" width="110" align="center" />
+        <el-table-column label="合计" prop="sum" width="90" align="center">
+          <template #default="{ row }">
+            <el-tag size="small" type="success">{{ Number(row.sum).toFixed(2) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="生成时间" width="160">
+          <template #default="{ row }">{{ fmtTime(row.createTime) }}</template>
+        </el-table-column>
+        <template #empty>
+          <el-empty description="暂无填写问卷的会员" :image-size="60" />
+        </template>
+      </el-table>
+    </div>
+
     <el-dialog v-model="visible" title="新增权重版本" width="560px">
       <el-form :model="form" label-width="110px">
         <el-form-item label="配置名称" required>
@@ -91,12 +117,13 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import * as echarts from 'echarts'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
-import { listWeights, saveWeights, activateWeights } from '@/api'
+import { listWeights, listMemberWeights, saveWeights, activateWeights } from '@/api'
 import { fmtTime } from '@/shared/utils/format'
 
 const loading = ref(false)
 const saving = ref(false)
 const list = ref([])
+const memberWeights = ref([])
 const chartRef = ref()
 let chart = null
 
@@ -113,8 +140,9 @@ const sum = computed(() =>
 async function load() {
   loading.value = true
   try {
-    const res = await listWeights()
-    list.value = res.data || []
+    const [weightsRes, memberRes] = await Promise.all([listWeights(), listMemberWeights()])
+    list.value = weightsRes.data || []
+    memberWeights.value = memberRes.data || []
     await nextTick()
     drawChart()
   } finally {

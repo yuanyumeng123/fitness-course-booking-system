@@ -9,11 +9,13 @@ import com.jsu.gym.common.enums.UserType;
 import com.jsu.gym.common.security.*;
 import com.jsu.gym.dto.ChangePasswordRequest;
 import com.jsu.gym.dto.LoginRequest;
+import com.jsu.gym.dto.QuestionnaireRequest;
 import com.jsu.gym.dto.RegisterRequest;
 import com.jsu.gym.dto.vo.LoginVO;
 import com.jsu.gym.dto.vo.UserVO;
 import com.jsu.gym.entity.*;
 import com.jsu.gym.mapper.*;
+import com.jsu.gym.util.QuestionnaireSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -55,6 +57,8 @@ public class AuthService {
     private final SysRolePermissionMapper rolePermissionMapper;
     private final JwtUtil jwtUtil;
     private final CacheHelper cacheHelper;
+    private final MemberPreferenceMapper preferenceMapper;
+    private final QuestionnaireAnswerMapper questionnaireAnswerMapper;
 
     /** 登录：失败锁定检查 → 校验密码 → 装配权限 → 签发 JWT → 写入 Redis（支持主动失效） */
     public LoginVO login(LoginRequest req) {
@@ -152,7 +156,27 @@ public class AuthService {
         ur.setUserId(user.getUserId());
         ur.setRoleId(memberRole.getRoleId());
         userRoleMapper.insert(ur);
-        log.info("新会员注册申请: {}", user.getUsername());
+
+        // 注册问卷：写入偏好表（推荐特征）+ 问卷答案表（原始答案，统计分析）
+        QuestionnaireRequest q = req.getQuestionnaire();
+        if (q != null) {
+            MemberPreference pref = new MemberPreference();
+            pref.setMemberId(user.getUserId());
+            QuestionnaireSupport.applyToPreference(pref, q);
+            // 根据问卷推导会员个性化推荐权重（管理端可查看，推荐时优先使用）
+            QuestionnaireSupport.PersonalWeight pw = QuestionnaireSupport.deriveWeights(q);
+            pref.setPersonalWPreference(pw.preference());
+            pref.setPersonalWBehavior(pw.behavior());
+            pref.setPersonalWTime(pw.time());
+            pref.setPersonalWHot(pw.hot());
+            pref.setPersonalWCoach(pw.coach());
+            preferenceMapper.insert(pref);
+            List<QuestionnaireAnswer> answers = QuestionnaireSupport.buildAnswers(user.getUserId(), q);
+            for (QuestionnaireAnswer answer : answers) {
+                questionnaireAnswerMapper.insert(answer);
+            }
+        }
+        log.info("新会员注册申请: {}，问卷={}", user.getUsername(), q != null ? "已提交" : "未提交");
     }
 
     public void logout() {

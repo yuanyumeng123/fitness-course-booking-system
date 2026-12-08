@@ -8,11 +8,11 @@ import com.jsu.gym.common.enums.TargetGoal;
 import com.jsu.gym.common.security.UserContext;
 import com.jsu.gym.dto.RecommendFeedbackRequest;
 import com.jsu.gym.dto.vo.RecommendItemVO;
-import com.jsu.gym.dto.vo.ScheduleVO;
 import com.jsu.gym.entity.*;
 import com.jsu.gym.mapper.*;
 import com.jsu.gym.service.support.NameCache;
 import com.jsu.gym.service.support.VoAssembler;
+import com.jsu.gym.util.QuestionnaireSupport;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -29,16 +29,13 @@ import java.util.stream.Collectors;
 
 /**
  * 智能推荐服务 —— 核心智能化功能（对应 PRJ-2026-013 详细设计 3.5 多因素加权算法）
- *
  * 算法流程：构造特征 → 候选集筛选 → 五因素打分 → 加权求和 → 多样性约束 → 排序输出 → 记录依据
- *
  * 五因素（权重可配置、可版本化、可人工调整）：
  *   f1 偏好匹配  会员声明的目标 / 分类 / 水平 / 教练偏好与该课程的契合度
  *   f2 行为相似  会员历史预约的分类分布（隐式兴趣）
  *   f3 时间吻合  候选时段是否落在会员偏好的时段与星期
  *   f4 课程热度  近期预约量归一化（冷启动时用于兜底）
  *   f5 教练评分  教练历史评分归一化
- *
  * 可解释性：每条推荐结果都回传五因素得分与自然语言依据，并写入 recommend_log 供人工调整追溯。
  */
 @Slf4j
@@ -61,6 +58,28 @@ public class RecommendService {
     private final NameCache nameCache;
     private final VoAssembler assembler;
     private final GymProperties props;
+
+    /**
+     * 权重解析：会员填过注册问卷（有个性化权重）则用它，否则回退全局生效版本。
+     * 个性化权重随会员偏好表存储，管理员切换全局版本不影响已填问卷的会员。
+     */
+    private RecommendWeightConfig resolveWeights(MemberPreference pref) {
+        RecommendWeightConfig global = weightConfigService.activeConfig();
+        if (!QuestionnaireSupport.hasPersonalWeight(pref)) {
+            return global;
+        }
+        RecommendWeightConfig personal = new RecommendWeightConfig();
+        personal.setConfigId(0L);
+        personal.setConfigName("会员个性化权重(问卷推导)");
+        personal.setPreference(pref.getPersonalWPreference());
+        personal.setBehavior(pref.getPersonalWBehavior());
+        personal.setTime(pref.getPersonalWTime());
+        personal.setHot(pref.getPersonalWHot());
+        personal.setCoach(pref.getPersonalWCoach());
+        personal.setVersion("personal");
+        personal.setActive(1);
+        return personal;
+    }
 
     /* ==================================================================
      * 对外入口
@@ -85,7 +104,7 @@ public class RecommendService {
         if (pref == null) {
             throw new BusinessException(ResultCode.PREFERENCE_EMPTY);
         }
-        RecommendWeightConfig weights = weightConfigService.activeConfig();
+        RecommendWeightConfig weights = resolveWeights(pref);
 
         // 1) 候选集：未来 7 天、状态开放、尚有余量的时段
         LocalDateTime from = LocalDateTime.now();
@@ -122,20 +141,19 @@ public class RecommendService {
             if (dislikes.contains(course.getCategory())) {
                 continue;
             }
+            // 问卷 B5 身体限制硬过滤：心血管/血压/血糖问题排除高强度课程
+            if (QuestionnaireSupport.isHighRisk(pref, course)) {
+                continue;
+            }
             List<CourseSchedule> cs = entry.getValue();
 
             BigDecimal f1 = scorePreference(pref, course, likes);
-            BigDecimal f2 = scoreBehavior(behaviorDist, behaviorTotal, course);
-            BigDecimal f3 = scoreTime(pref, cs, preferDays);
+            BigDecimal f2 = scoreBehavior(behaviorDist, behaviorTotal, course, pref);
+            BigDecimal f3 = scoreTime(pref, cs, preferDays, course.getDuration());
             BigDecimal f4 = scoreHot(course, maxHot);
             BigDecimal f5 = scoreCoach(course, pref, coachScoreCache);
 
-            BigDecimal score = f1.multiply(weights.getPreference())
-                    .add(f2.multiply(weights.getBehavior()))
-                    .add(f3.multiply(weights.getTime()))
-                    .add(f4.multiply(weights.getHot()))
-                    .add(f5.multiply(weights.getCoach()))
-                    .setScale(4, RoundingMode.HALF_UP);
+            BigDecimal score = weightedScore(f1, f2, f3, f4, f5, weights);
 
             RecommendItemVO vo = new RecommendItemVO();
             vo.setCourseId(course.getCourseId());
@@ -183,7 +201,7 @@ public class RecommendService {
             logEntity.setCoach(vo.getFCoach());
             // recommend_log.reason 列宽 VARCHAR(500)：多条中文依据拼接易超长，
             // 超长会被数据库拒绝并回滚整个推荐事务，写库前截断保护（展示用完整依据仍在 VO 中）
-            logEntity.setReason(truncate(String.join("；", vo.getReasons()), 500));
+            logEntity.setReason(truncate(String.join("；", vo.getReasons())));
             logEntity.setAlgorithmVersion(weights.getVersion());
             logEntity.setAdjusted(0);
             logEntity.setRecommendTime(LocalDateTime.now());
@@ -205,7 +223,7 @@ public class RecommendService {
         if (course == null) {
             throw new BusinessException(ResultCode.NOT_FOUND, "课程不存在");
         }
-        RecommendWeightConfig weights = weightConfigService.activeConfig();
+        RecommendWeightConfig weights = resolveWeights(pref);
         LocalDateTime from = LocalDateTime.now();
         LocalDateTime to = from.plusDays(CANDIDATE_DAYS);
         List<CourseSchedule> cs = scheduleMapper.selectCandidates(from, to).stream()
@@ -216,16 +234,11 @@ public class RecommendService {
         long total = behaviorDist.values().stream().mapToLong(Long::longValue).sum();
 
         BigDecimal f1 = scorePreference(pref, course, splitCsv(pref.getLikeCategories()));
-        BigDecimal f2 = scoreBehavior(behaviorDist, total, course);
-        BigDecimal f3 = scoreTime(pref, cs, splitCsv(pref.getPreferDays()));
+        BigDecimal f2 = scoreBehavior(behaviorDist, total, course, pref);
+        BigDecimal f3 = scoreTime(pref, cs, splitCsv(pref.getPreferDays()), course.getDuration());
         BigDecimal f4 = scoreHot(course, maxHot);
         BigDecimal f5 = scoreCoach(course, pref, new HashMap<>());
-        BigDecimal score = f1.multiply(weights.getPreference())
-                .add(f2.multiply(weights.getBehavior()))
-                .add(f3.multiply(weights.getTime()))
-                .add(f4.multiply(weights.getHot()))
-                .add(f5.multiply(weights.getCoach()))
-                .setScale(4, RoundingMode.HALF_UP);
+        BigDecimal score = weightedScore(f1, f2, f3, f4, f5, weights);
 
         RecommendItemVO vo = new RecommendItemVO();
         vo.setCourseId(course.getCourseId());
@@ -307,13 +320,40 @@ public class RecommendService {
      * 五因素打分实现
      * ================================================================== */
 
-    /** f1 偏好匹配：分类命中 + 目标匹配 + 水平匹配 + 偏好教练 */
+    /**
+     * f1 偏好匹配：
+     * 有问卷数据时按 0.4×目标命中 + 0.25×类型命中 + 0.2×强度接近度 + 0.15×氛围命中；
+     * 无问卷数据（老会员）时回退原有「分类+目标+水平+教练」口径。
+     */
     private BigDecimal scorePreference(MemberPreference pref, Course course, List<String> likes) {
+        if (QuestionnaireSupport.hasQuestionnaire(pref)) {
+            BigDecimal s = BigDecimal.ZERO;
+            boolean goalHit = StringUtils.hasText(pref.getGoal()) && pref.getGoal().equals(course.getTargetGoal());
+            boolean typeHit = !likes.isEmpty() && likes.contains(course.getCategory());
+            // 强度接近度 = 1 - |会员强度 - 课程强度|
+            BigDecimal closeness = BigDecimal.ONE.subtract(
+                    pref.getIntensityValue() == null ? new BigDecimal("0.5")
+                            : pref.getIntensityValue().subtract(QuestionnaireSupport.courseIntensity(course.getDifficulty())).abs());
+            // 氛围命中
+            boolean envHit = StringUtils.hasText(pref.getEnvPref())
+                    && pref.getEnvPref().equalsIgnoreCase(QuestionnaireSupport.inferEnv(course.getCategory()));
+            s = s.add(goalHit ? new BigDecimal("0.40") : BigDecimal.ZERO);
+            s = s.add(typeHit ? new BigDecimal("0.25") : BigDecimal.ZERO);
+            s = s.add(closeness.multiply(new BigDecimal("0.20")));
+            s = s.add(envHit ? new BigDecimal("0.15") : BigDecimal.ZERO);
+            // 人工采纳反馈（兴趣权重）继续叠加，保持人工调整闭环
+            if (typeHit && pref.getInterestWeight() != null) {
+                BigDecimal bonus = pref.getInterestWeight().subtract(BigDecimal.ONE)
+                        .max(BigDecimal.ZERO).divide(new BigDecimal("10"), 4, RoundingMode.HALF_UP);
+                s = s.add(bonus);
+            }
+            return cap01(s);
+        }
+        // 老会员回退口径
         BigDecimal s = BigDecimal.ZERO;
         if (!likes.isEmpty() && likes.contains(course.getCategory())) {
             s = s.add(new BigDecimal("0.50"));
             if (pref.getInterestWeight() != null) {
-                // 兴趣权重由人工采纳次数累积而来（上限 2.0），体现人工调整的影响
                 BigDecimal bonus = pref.getInterestWeight().subtract(BigDecimal.ONE)
                         .max(BigDecimal.ZERO).divide(new BigDecimal("10"), 4, RoundingMode.HALF_UP);
                 s = s.add(bonus);
@@ -336,22 +376,38 @@ public class RecommendService {
         return cap01(s);
     }
 
-    /** f2 行为相似：该分类在会员历史预约中的占比（无历史时给中性分，避免冷启动空推荐） */
-    private BigDecimal scoreBehavior(Map<String, Long> dist, long total, Course course) {
-        if (total <= 0) {
-            return NEUTRAL;
+    /**
+     * f2 行为相似：有问卷数据时，问卷行为向量与高留存基准向量的中心化余弦相似度占 0.6，
+     * 历史预约分类占比占 0.4；无历史时纯问卷相似度；老会员回退纯历史占比。
+     */
+    private BigDecimal scoreBehavior(Map<String, Long> dist, long total, Course course, MemberPreference pref) {
+        BigDecimal history = NEUTRAL;
+        if (total > 0) {
+            long cnt = dist.getOrDefault(course.getCategory(), 0L);
+            BigDecimal ratio = BigDecimal.valueOf(cnt)
+                    .divide(BigDecimal.valueOf(total), 4, RoundingMode.HALF_UP);
+            history = cap01(ratio.divide(new BigDecimal("0.5"), 4, RoundingMode.HALF_UP));
         }
-        long cnt = dist.getOrDefault(course.getCategory(), 0L);
-        BigDecimal ratio = BigDecimal.valueOf(cnt)
-                .divide(BigDecimal.valueOf(total), 4, RoundingMode.HALF_UP);
-        // 单分类占比达到 0.5 即视为强兴趣，映射到 [0,1]
-        return cap01(ratio.divide(new BigDecimal("0.5"), 4, RoundingMode.HALF_UP));
+        if (QuestionnaireSupport.hasQuestionnaire(pref)) {
+            BigDecimal survey = QuestionnaireSupport.behaviorSimilarity(pref);
+            if (total <= 0) {
+                return survey;
+            }
+            return cap01(survey.multiply(new BigDecimal("0.60"))
+                    .add(history.multiply(new BigDecimal("0.40"))));
+        }
+        return history;
     }
 
-    /** f3 时间吻合：候选时段落在偏好时段的比例 + 偏好星期加分 */
-    private BigDecimal scoreTime(MemberPreference pref, List<CourseSchedule> cs, List<String> preferDays) {
+    /** f3 时间吻合：有问卷数据时用 C1 精细时段重合 + C2 时长扣减；老会员回退原策略 */
+    private BigDecimal scoreTime(MemberPreference pref, List<CourseSchedule> cs,
+                                 List<String> preferDays, Integer courseDuration) {
         if (cs.isEmpty()) {
             return BigDecimal.ZERO;
+        }
+        BigDecimal surveyScore = QuestionnaireSupport.timeMatch(pref, cs, courseDuration);
+        if (surveyScore != null) {
+            return surveyScore;
         }
         String slot = pref.getPreferTimeSlot();
         long match = 0;
@@ -386,7 +442,7 @@ public class RecommendService {
     /** f5 教练评分：教练历史均分 / 5；偏好教练额外加权 */
     private BigDecimal scoreCoach(Course course, MemberPreference pref, Map<Long, Double> cache) {
         Double avg = cache.computeIfAbsent(course.getCoachId(),
-                id -> evaluationMapper.avgScoreByCoach(id));
+                evaluationMapper::avgScoreByCoach);
         if (avg == null || avg <= 0) {
             avg = course.getRatingAvg() == null ? 5.0 : course.getRatingAvg().doubleValue();
         }
@@ -401,6 +457,17 @@ public class RecommendService {
     /* ==================================================================
      * 辅助方法
      * ================================================================== */
+
+    /** 五因素加权求和：主推荐流程与单课程解释共用，保证打分口径一致 */
+    private BigDecimal weightedScore(BigDecimal f1, BigDecimal f2, BigDecimal f3,
+                                     BigDecimal f4, BigDecimal f5, RecommendWeightConfig weights) {
+        return f1.multiply(weights.getPreference())
+                .add(f2.multiply(weights.getBehavior()))
+                .add(f3.multiply(weights.getTime()))
+                .add(f4.multiply(weights.getHot()))
+                .add(f5.multiply(weights.getCoach()))
+                .setScale(4, RoundingMode.HALF_UP);
+    }
 
     private BigDecimal cap01(BigDecimal v) {
         if (v.compareTo(BigDecimal.ZERO) < 0) {
@@ -433,8 +500,9 @@ public class RecommendService {
                 .filter(StringUtils::hasText).collect(Collectors.toList());
     }
 
-    /** 按字符数截断（MySQL utf8mb4 下 VARCHAR(500) 即 500 字符），防止超长写入失败 */
-    private String truncate(String text, int max) {
+    /** recommend_log.reason 列宽 VARCHAR(500)，按字符数截断防止超长写入失败 */
+    private String truncate(String text) {
+        int max = 500;
         if (text == null || text.length() <= max) {
             return text;
         }
@@ -493,8 +561,21 @@ public class RecommendService {
         if (pref.getPreferCoachId() != null && pref.getPreferCoachId().equals(course.getCoachId())) {
             reasons.add("您在偏好中标记了该教练");
         }
+        // 问卷新增依据
+        if (QuestionnaireSupport.hasQuestionnaire(pref)) {
+            if (pref.getIntensityValue() != null) {
+                reasons.add("训练强度接近您的期望（" + pref.getIntensityValue().stripTrailingZeros().toPlainString() + "）");
+            }
+            if (StringUtils.hasText(pref.getEnvPref())
+                    && pref.getEnvPref().equalsIgnoreCase(QuestionnaireSupport.inferEnv(course.getCategory()))) {
+                reasons.add("课程氛围符合您偏好的「" + QuestionnaireSupport.label(pref.getEnvPref()) + "」");
+            }
+            if (StringUtils.hasText(pref.getSupportPref())) {
+                reasons.add("已按您的期望支持（" + QuestionnaireSupport.label(pref.getSupportPref()) + "）呈现");
+            }
+        }
         if (f2.compareTo(NEUTRAL) > 0) {
-            reasons.add("您近期常练该分类课程");
+            reasons.add("您近期常练该分类课程，行为画像相似度高");
         }
         if (!cs.isEmpty()) {
             CourseSchedule first = cs.get(0);

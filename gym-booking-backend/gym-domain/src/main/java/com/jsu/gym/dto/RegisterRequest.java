@@ -1,5 +1,6 @@
 package com.jsu.gym.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -30,5 +31,9 @@ public class RegisterRequest implements Serializable {
 
     @Pattern(regexp = "^$|^1[3-9]\\d{9}$", message = "手机号格式不正确")
     private String phone;
+
+    /** 注册调查问卷（15 题），一并提交写入偏好表与问卷答案表 */
+    @Valid
+    private QuestionnaireRequest questionnaire;
 
 }
